@@ -77,6 +77,9 @@
     #cam-toggle { right: 10px; bottom: calc(27vw * 9 / 16 + 18px); }
     #title h1 { font-size: clamp(19px, 6vw, 24px); letter-spacing: .08em; }
     #status { display: none; }
+    #photo-card { width: min(170px, 50vw); padding: 8px; }
+    #photo-card.show { transform: translate(-50%,-50%) rotate(0deg) scale(1); }
+    .photo-inner { height: min(180px, 50vw); }
   }
 
   #loading {
@@ -557,8 +560,10 @@ function focusPhoto(i) {
   if (slot) {
     const v = slot.getWorldPosition(new THREE.Vector3()).project(camera);
     if (v.z < 1) {
-      photoCard.style.left = ((v.x * .5 + .5) * innerWidth) + 'px';
-      photoCard.style.top = ((-v.y * .5 + .5) * innerHeight) + 'px';
+      const sx = Math.max(-0.85, Math.min(0.85, v.x));
+      const sy = Math.max(-0.85, Math.min(0.85, v.y));
+      photoCard.style.left = ((sx * .5 + .5) * innerWidth) + 'px';
+      photoCard.style.top = ((-sy * .5 + .5) * innerHeight) + 'px';
     } else { photoCard.style.left = '50%'; photoCard.style.top = '50%'; }
   } else { photoCard.style.left = '50%'; photoCard.style.top = '50%'; }
   photoCard.classList.remove('show');
