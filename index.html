@@ -94,12 +94,12 @@
   /* 聚焦大照片（拍立得） */
   #photo-card {
     position: fixed; z-index: 12; left: 50%; top: 50%; transform: translate(-50%,-50%) rotate(-8deg) scale(.25);
-    width: min(220px, 58vw); background: #fff; border-radius: 8px; padding: 12px 12px 24px;
-    box-shadow: 0 30px 70px rgba(0,0,0,.7); opacity: 0; transition: all .85s cubic-bezier(.25,.8,.3,1.05);
+    width: min(220px, 58vw); background: #fffdf8; border: 2px solid #e6c268; border-radius: 14px; padding: 10px;
+    box-shadow: 0 30px 70px rgba(0,0,0,.7), 0 0 0 1px rgba(230,194,104,.3), 0 0 34px rgba(255,215,120,.2); opacity: 0; transition: all .85s cubic-bezier(.25,.8,.3,1.05);
     pointer-events: none;
   }
   #photo-card.show { opacity: 1; transform: translate(-50%,-50%) rotate(-4deg) scale(1); }
-  .photo-inner { height: min(230px, 42vw); border-radius: 4px; overflow: hidden; background: #f3ead8; display: grid; place-items: center; }
+  .photo-inner { height: min(230px, 42vw); border-radius: 8px; overflow: hidden; background: #f3ead8; box-shadow: inset 0 0 0 1px rgba(190,150,60,.28); display: grid; place-items: center; }
   .photo-inner img { width: 100%; height: 100%; object-fit: contain; }
   .photo-caption { text-align: center; color: #333; font-size: 14px; margin-top: 10px; font-family: Georgia, serif; }
 
@@ -131,7 +131,6 @@
 <div id="focus-mask"></div>
 <div id="photo-card">
   <div class="photo-inner" id="photo-inner"></div>
-  <div class="photo-caption" id="photo-caption">🎄 2026</div>
 </div>
 
 <div id="cam-box">
@@ -376,6 +375,27 @@ for (let i = 0; i < 22; i++) {
   ornaments.push(m); treeGroup.add(m);
 }
 
+// 树底礼物盒
+const gifts = [];
+const GIFT_N = 20;
+const giftColors = [0xe0354f, 0xffd76a, 0xfff3dd, 0xff9a3c, 0x1f7a3d, 0x2e6fd9];
+for (let i = 0; i < GIFT_N; i++) {
+  const size = 0.36 + Math.random() * 0.28;
+  const g = new THREE.Mesh(
+    new THREE.BoxGeometry(size, size, size),
+    new THREE.MeshBasicMaterial({ color: giftColors[i % giftColors.length], toneMapped: false }));
+  const a = (i / GIFT_N) * Math.PI * 2 + Math.random() * 0.35;
+  const rr = R * 0.48 + Math.random() * R * 0.38;
+  g.position.set(Math.cos(a) * rr, -H / 2 + size / 2 + Math.random() * 0.15, Math.sin(a) * rr);
+  g.rotation.y = Math.random() * Math.PI;
+  const lid = new THREE.Mesh(
+    new THREE.BoxGeometry(size * 1.06, size * 0.18, size * 1.06),
+    new THREE.MeshBasicMaterial({ color: 0xfff3dd, toneMapped: false }));
+  lid.position.y = size * 0.5;
+  g.add(lid);
+  gifts.push(g); treeGroup.add(g);
+}
+
 // 顶星
 function starShape() {
   const s = new THREE.Shape(); const o = 1, inn = 0.42, n = 5;
@@ -471,6 +491,33 @@ ringGeo.setAttribute('size', new THREE.BufferAttribute(ringSize, 1));
 const ring = new THREE.Points(ringGeo, pmat);
 treeGroup.add(ring);
 
+// 彩灯串（螺旋绕树，灯珠呼吸闪烁）
+const LAMP_N = 130;
+const lampGeo = new THREE.BufferGeometry();
+const lampPos = new Float32Array(LAMP_N * 3);
+const lampCol = new Float32Array(LAMP_N * 3);
+const lampSize = new Float32Array(LAMP_N);
+const lampBase = [];
+const lampPhase = [];
+const lampPalette = [0xe0354f, 0x39d98a, 0xffd76a, 0x4fc3ff];
+for (let i = 0; i < LAMP_N; i++) {
+  const h = i / LAMP_N;
+  const y = -H / 2 + h * H;
+  const rad = R * Math.pow(1 - h, 0.72) * 1.16 + 0.12;
+  const a = h * Math.PI * 8;
+  lampPos[i*3] = Math.cos(a) * rad; lampPos[i*3+1] = y; lampPos[i*3+2] = Math.sin(a) * rad;
+  tmpC.set(lampPalette[i % lampPalette.length]);
+  lampBase.push(tmpC.clone());
+  lampPhase.push((i / LAMP_N) * Math.PI * 4);
+  lampCol[i*3] = tmpC.r; lampCol[i*3+1] = tmpC.g; lampCol[i*3+2] = tmpC.b;
+  lampSize[i] = 0.28;
+}
+lampGeo.setAttribute('position', new THREE.BufferAttribute(lampPos, 3));
+lampGeo.setAttribute('color', new THREE.BufferAttribute(lampCol, 3));
+lampGeo.setAttribute('size', new THREE.BufferAttribute(lampSize, 1));
+const lamps = new THREE.Points(lampGeo, pmat);
+treeGroup.add(lamps);
+
 // 流星
 const MET = 14;
 const metGeo = new THREE.BufferGeometry();
@@ -498,13 +545,11 @@ let focusIdx = -1; // 当前聚焦照片
 const photoCard = $('photo-card');
 const photoMask = $('focus-mask');
 const photoInner = $('photo-inner');
-const photoCaption = $('photo-caption');
 
 function focusPhoto(i) {
   const ph = photos[i]; if (!ph) return;
   focusIdx = i;
   photoInner.innerHTML = `<img src="${ph.dataURL}" alt="${ph.label}">`;
-  photoCaption.textContent = ph.label;
   const slot = photoPlanes.find(p => p.userData.photoIdx === i);
   if (slot) {
     const v = slot.getWorldPosition(new THREE.Vector3()).project(camera);
@@ -761,6 +806,14 @@ function animate() {
   }
   metGeo.attributes.position.needsUpdate = true;
 
+  const lc = lampGeo.attributes.color.array;
+  for (let i = 0; i < LAMP_N; i++) {
+    const b = lampBase[i];
+    const f = 0.5 + 0.5 * Math.sin(t * 3.2 + lampPhase[i]);
+    lc[i*3] = b.r * f; lc[i*3+1] = b.g * f; lc[i*3+2] = b.b * f;
+  }
+  lampGeo.attributes.color.needsUpdate = true;
+
   camera.position.x = THREE.MathUtils.lerp(camera.position.x, mouseX * 4, dt * 2);
   camera.lookAt(0, 0, 0);
   renderer.render(scene, camera);
@@ -782,7 +835,8 @@ window.__dbg = {
   get planes(){ return photoPlanes.map(p=>({o:+p.material.opacity.toFixed(2), s:+p.scale.x.toFixed(2)})); },
   set explode(v){ explodeTarget = v; if (v === 0) clearFocus(); },
   tick(n){ for(let k=0;k<n;k++) animate(); },
-  focus(i){ focusPhoto(i); }, clear(){ clearFocus(); }
+  focus(i){ focusPhoto(i); }, clear(){ clearFocus(); },
+  get lamps(){ const c=lampGeo.attributes.color.array; return {cur:[+c[0].toFixed(2),+c[1].toFixed(2),+c[2].toFixed(2)], base:[+lampBase[0].r.toFixed(2),+lampBase[0].g.toFixed(2),+lampBase[0].b.toFixed(2)]}; }
 };
 </script>
 </body>
