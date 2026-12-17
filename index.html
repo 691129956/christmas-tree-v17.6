@@ -329,7 +329,7 @@ const PHOTO_N = 16;
 const photoGeo = new THREE.PlaneGeometry(0.95, 1.18);
 for (let i = 0; i < PHOTO_N; i++) {
   const ph = photos[i % photos.length];
-  const mat = new THREE.MeshBasicMaterial({ map: ph.texture, toneMapped: false });
+  const mat = new THREE.MeshBasicMaterial({ map: ph.texture, toneMapped: false, transparent: true, opacity: 0 });
   const m = new THREE.Mesh(photoGeo, mat);
   const h = 0.18 + Math.random() * 0.68;
   const y = -H / 2 + h * H;
@@ -338,6 +338,8 @@ for (let i = 0; i < PHOTO_N; i++) {
   m.userData.tree = new THREE.Vector3(Math.cos(a) * rad, y, Math.sin(a) * rad);
   m.userData.scatter = scatterPos[Math.floor(Math.random() * COUNT)];
   m.userData.photoIdx = i % photos.length;
+  m.userData.entryDelay = i * 0.09 + Math.random() * 0.2;
+  m.userData.entryDur = 0.9;
   m.position.copy(m.userData.tree);
   photoPlanes.push(m); treeGroup.add(m);
 }
@@ -665,7 +667,10 @@ function animate() {
   photoPlanes.forEach(p => {
     p.position.lerpVectors(p.userData.tree, p.userData.scatter, e);
     p.lookAt(camera.position);
-    const s = THREE.MathUtils.lerp(1, 0.7, e);
+    const raw = THREE.MathUtils.clamp((t - p.userData.entryDelay) / p.userData.entryDur, 0, 1);
+    const entry = 1 - Math.pow(1 - raw, 3); // easeOutCubic
+    p.material.opacity = entry;
+    const s = THREE.MathUtils.lerp(1, 0.7, e) * THREE.MathUtils.lerp(0.3, 1, entry);
     p.scale.setScalar(s);
   });
 
