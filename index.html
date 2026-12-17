@@ -63,10 +63,10 @@
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
 </script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
 
 <script type="module">
 import * as THREE from 'three';
-import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
 
 const $ = id => document.getElementById(id);
 const statusText = $('status-text');
@@ -266,54 +266,60 @@ function classify(lm) {
   return { straight, fist: straight <= 1, open: straight >= 3, pinch, palmX };
 }
 
+const HANDS_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands/';
+let handsInstance = null;
+let lastVideoTime = -1;
+
+function onHandResults(results) {
+  const lm = results.multiHandLandmarks && results.multiHandLandmarks[0];
+  octx.clearRect(0, 0, 320, 180);
+  if (lm) {
+    const g = classify(lm);
+    if (g.pinch && cooldown <= 0) { applyTheme((themeIdx + 1) % THEMES.length); cooldown = 1.2; }
+    if (g.fist) explodeTarget = 0;
+    else if (g.open) explodeTarget = 1;
+    targetRotY = (g.palmX - 0.5) * Math.PI * 1.4;
+    if (lastHandX !== null && Math.abs(g.palmX - lastHandX) > 0.09) pulse = 1;
+    lastHandX = g.palmX;
+    octx.fillStyle = '#7cffb2';
+    lm.forEach(p => { octx.beginPath(); octx.arc((1-p.x)*320, p.y*180, 2.5, 0, Math.PI*2); octx.fill(); });
+    statusText.innerHTML = g.fist ? '握拳 → <b>聚合圣诞树</b>' : g.open ? '张手 → <b>散成星河</b>' : '跟随手掌 <b>旋转</b> · 捏合换主题';
+  } else {
+    lastHandX = null;
+    statusText.innerHTML = '未检测到手，保持当前形态缓慢自转';
+  }
+}
+
 async function initHand() {
+  let stream = null;
   try {
-    const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm/');
-    handLandmarker = await HandLandmarker.createFromOptions(vision, {
-      baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate: 'GPU' },
-      runningMode: 'VIDEO', numHands: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5
-    });
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360 }, audio: false });
+    // 1. 先请求摄像头，尽早弹出权限弹窗
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360 }, audio: false });
     video.srcObject = stream; await video.play();
+    // 2. 再加载内置手势模型
+    statusText.innerHTML = '摄像头已开启，正在加载手势模型…';
+    handsInstance = new Hands({ locateFile: f => HANDS_CDN + f });
+    handsInstance.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+    handsInstance.onResults(onHandResults);
     mode = 'hand';
     statusText.innerHTML = '把手放进镜头：<b>握拳</b>聚合 · <b>张手</b>散星河 · <b>捏合</b>换主题 · <b>挥手</b>爆发';
   } catch (e) {
     console.warn('手势降级为演示模式:', e);
+    if (stream) stream.getTracks().forEach(t => t.stop());
     mode = 'demo';
-    statusText.innerHTML = '未获取摄像头，已进入<b>演示模式</b>（移动鼠标控制旋转）';
+    const denied = e && (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError' || e.name === 'NotFoundError');
+    const reason = denied ? '摄像头权限未开启' : '手势模型加载失败';
+    statusText.innerHTML = `${reason}，已进入<b>演示模式</b>（移动鼠标控制旋转）`;
   }
   loading.style.display = 'none';
 }
 
-let handLandmarker = null;
-let lastVideoTime = -1;
-
-function detectLoop() {
-  if (mode === 'hand' && handLandmarker && video.readyState >= 2) {
-    if (video.currentTime !== lastVideoTime) {
-      lastVideoTime = video.currentTime;
-      const res = handLandmarker.detectForVideo(video, performance.now());
-      const lm = res.landmarks && res.landmarks[0];
-      octx.clearRect(0, 0, 320, 180);
-      if (lm) {
-        const g = classify(lm);
-        if (g.pinch && cooldown <= 0) { applyTheme((themeIdx + 1) % THEMES.length); cooldown = 1.2; }
-        if (g.fist) explodeTarget = 0;
-        else if (g.open) explodeTarget = 1;
-        targetRotY += (g.palmX - 0.5) * 0.02;
-        if (lastHandX !== null && Math.abs(g.palmX - lastHandX) > 0.09) pulse = 1;
-        lastHandX = g.palmX;
-        octx.fillStyle = 'rgba(0,0,0,0)';
-        octx.fillStyle = '#7cffb2';
-        lm.forEach(p => { octx.beginPath(); octx.arc((1-p.x)*320, p.y*180, 2.5, 0, Math.PI*2); octx.fill(); });
-        statusText.innerHTML = g.fist ? '握拳 → <b>聚合圣诞树</b>' : g.open ? '张手 → <b>散成星河</b>' : '跟随手掌 <b>旋转</b> · 捏合换主题';
-      } else {
-        lastHandX = null;
-        statusText.innerHTML = '未检测到手，保持当前形态缓慢自转';
-      }
-    }
+async function frameLoop() {
+  if (mode === 'hand' && handsInstance && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    try { await handsInstance.send({ image: video }); } catch (e) { /* 单帧失败忽略 */ }
   }
-  requestAnimationFrame(detectLoop);
+  requestAnimationFrame(frameLoop);
 }
 
 // 鼠标兜底（演示模式）
@@ -336,10 +342,10 @@ function animate() {
   explodeCur = THREE.MathUtils.lerp(explodeCur, explodeTarget, dt * 2.5);
   const e = explodeCur;
 
-  // 旋转
-  if (mode === 'demo') targetRotY += mouseX * dt * 1.2;
-  treeGroup.rotation.y += (targetRotY - treeGroup.rotation.y) * dt * 3;
-  if (mode !== 'hand') treeGroup.rotation.y += dt * 0.25;
+  // 旋转：演示模式目标角跟随鼠标位置；手势模式由手掌驱动
+  if (mode === 'demo') targetRotY = mouseX * Math.PI * 1.4;
+  treeGroup.rotation.y += (targetRotY - treeGroup.rotation.y) * Math.min(1, dt * 3);
+  if (mode !== 'hand') treeGroup.rotation.y += dt * 0.12;
 
   // 写粒子位置/颜色
   const pos = geo.attributes.position.array, col = geo.attributes.color.array, sz = geo.attributes.size.array;
@@ -391,7 +397,9 @@ addEventListener('resize', () => {
 
 animate();
 initHand();
-detectLoop();
+frameLoop();
+
+window.__dbg = { get mode(){ return mode; }, get targetRotY(){ return targetRotY; }, get rot(){ return treeGroup.rotation.y; }, get mouseX(){ return mouseX; }, get hands(){ return !!handsInstance; } };
 </script>
 </body>
 </html>
